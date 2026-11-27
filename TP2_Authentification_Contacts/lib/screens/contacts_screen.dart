@@ -7,7 +7,7 @@ import '../models/contact.dart';
 
 // Importation de la couche de gestion des données
 import '../services/contact_repository.dart';
-import '../services/in_memory_repository.dart';
+import '../services/sqlite_repository.dart';
 
 // Importation du widget d'affichage d'un contact
 import '../widgets/contact_card.dart';
@@ -28,7 +28,8 @@ class ContactsScreen extends StatefulWidget {
 class _ContactsScreenState extends State<ContactsScreen> {
 
   // Repository utilisé pour gérer les contacts en mémoire
-  final ContactRepository _repository = InMemoryRepository();
+  // Repository permettant de stocker les contacts dans SQLite
+  final ContactRepository _repository = SqliteRepository();
 
   // Liste contenant les contacts
   List<Contact> _contacts = [];
