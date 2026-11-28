@@ -1,33 +1,64 @@
+# ==================================================
+# IMPORTATIONS
+# ==================================================
 
-# Importation des composants FastAPI
 from fastapi import FastAPI, Depends, HTTPException
-
-# Importation du middleware CORS
 from fastapi.middleware.cors import CORSMiddleware
 
-# Importation des composants SQLAlchemy
+from fastapi.security import (
+    HTTPBearer,
+    HTTPAuthorizationCredentials
+)
+
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-# Importation des fichiers du projet
+import jwt
+
 from database import Base, engine, get_db
-from models import Person
-from schemas import PersonCreate, PersonResponse
+
+from models import Person, User
+
+from schemas import (
+    PersonCreate,
+    PersonResponse,
+    UserCreate,
+    UserResponse,
+    UserLogin,
+    TokenResponse
+)
+
+from security import (
+    hacher,
+    verifier,
+    creer_jeton,
+    verifier_jeton
+)
 
 
-# Création des tables si elles n'existent pas
+# ==================================================
+# CRÉATION DES TABLES
+# ==================================================
+
 Base.metadata.create_all(bind=engine)
 
 
-# Création de l'application FastAPI
+# ==================================================
+# CONFIGURATION DE FASTAPI
+# ==================================================
+
 app = FastAPI(
     title="Contact API",
-    description="API REST de gestion des contacts",
+    description="API REST sécurisée de gestion des contacts",
     version="1.0.0"
 )
 
 
-# Configuration CORS pour autoriser Flutter Web
+# ==================================================
+# CONFIGURATION CORS
+# ==================================================
+
+# Autoriser les requêtes provenant de Flutter Web
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -39,44 +70,89 @@ app.add_middleware(
 )
 
 
-# Route permettant de vérifier le fonctionnement du serveur
-@app.get("/")
-def accueil():
+# ==================================================
+# AUTHENTIFICATION BEARER
+# ==================================================
 
-    return {
-        "message": "API de gestion des contacts opérationnelle"
-    }
+bearer = HTTPBearer(auto_error=False)
 
 
 # ==================================================
-# READ : récupérer tous les contacts
+# RÉCUPÉRATION DE L'UTILISATEUR AUTHENTIFIÉ
 # ==================================================
 
-@app.get("/personnes", response_model=list[PersonResponse])
-def get_persons(db: Session = Depends(get_db)):
-
-    # Récupérer les contacts triés par nom
-    return db.query(Person).order_by(Person.nom).all()
-
-
-# ==================================================
-# READ : récupérer un contact par son identifiant
-# ==================================================
-
-@app.get(
-    "/personnes/{person_id}",
-    response_model=PersonResponse
-)
-def get_person(
-    person_id: int,
+def utilisateur(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
     db: Session = Depends(get_db)
 ):
 
-    # Rechercher le contact par sa clé primaire
-    person = db.get(Person, person_id)
+    # Vérifier la présence du JWT
+    if credentials is None:
 
-    # Vérifier si le contact existe
+        raise HTTPException(
+            status_code=401,
+            detail="Authentification obligatoire",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    try:
+
+        # Vérifier le JWT et récupérer l'identifiant
+        user_id = int(
+            verifier_jeton(credentials.credentials)
+        )
+
+    except jwt.ExpiredSignatureError:
+
+        raise HTTPException(
+            status_code=401,
+            detail="Session expirée",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Jeton invalide",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    # Rechercher l'utilisateur dans SQLite
+    db_user = db.get(User, user_id)
+
+    if db_user is None:
+
+        raise HTTPException(
+            status_code=401,
+            detail="Utilisateur non trouvé",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    return db_user
+
+
+# ==================================================
+# FONCTION DE RECHERCHE D'UN CONTACT PERSONNEL
+# ==================================================
+
+def trouver_contact(
+    person_id: int,
+    user: User,
+    db: Session
+):
+
+    # Rechercher un contact appartenant uniquement
+    # à l'utilisateur authentifié
+    person = db.query(Person).filter(
+        Person.id == person_id,
+        Person.owner_id == user.id
+    ).first()
+
+    # Retourner 404 si le contact n'existe pas
+    # ou appartient à un autre utilisateur
     if person is None:
+
         raise HTTPException(
             status_code=404,
             detail="Personne non trouvée"
@@ -86,45 +162,208 @@ def get_person(
 
 
 # ==================================================
-# CREATE : ajouter un nouveau contact
+# ROUTE D'ACCUEIL
 # ==================================================
 
-@app.post("/personnes", response_model=PersonResponse)
-def create_person(
-    person: PersonCreate,
+@app.get("/")
+def accueil():
+
+    return {
+        "message": "API de gestion des contacts opérationnelle"
+    }
+
+
+# ==================================================
+# REGISTER : CRÉATION D'UN COMPTE
+# ==================================================
+
+@app.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=201
+)
+def register(
+    user: UserCreate,
     db: Session = Depends(get_db)
 ):
 
-    # Vérifier si le téléphone existe déjà
-    existe = db.query(Person).filter(
-        Person.telephone == person.telephone
+    # Vérifier si l'adresse email existe déjà
+    existe = db.query(User).filter(
+        User.email == user.email
     ).first()
 
     if existe:
+
+        raise HTTPException(
+            status_code=409,
+            detail="Cette adresse email existe déjà"
+        )
+
+    # Créer un utilisateur avec un mot de passe haché
+    db_user = User(
+        nom=user.nom,
+        prenom=user.prenom,
+        email=user.email,
+        password_hash=hacher(user.password)
+    )
+
+    try:
+
+        db.add(db_user)
+
+        db.commit()
+
+        db.refresh(db_user)
+
+        return db_user
+
+    except IntegrityError:
+
+        db.rollback()
+
+        raise HTTPException(
+            status_code=409,
+            detail="Impossible de créer le compte"
+        )
+
+
+# ==================================================
+# LOGIN : AUTHENTIFICATION JWT
+# ==================================================
+
+@app.post(
+    "/login",
+    response_model=TokenResponse
+)
+def login(
+    user: UserLogin,
+    db: Session = Depends(get_db)
+):
+
+    # Rechercher l'utilisateur par son email
+    db_user = db.query(User).filter(
+        User.email == user.email
+    ).first()
+
+    # Vérifier l'existence du compte
+    if db_user is None:
+
+        raise HTTPException(
+            status_code=401,
+            detail="Email ou mot de passe incorrect"
+        )
+
+    # Vérifier le mot de passe
+    if not verifier(
+        user.password,
+        db_user.password_hash
+    ):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Email ou mot de passe incorrect"
+        )
+
+    # Générer un JWT contenant l'identifiant utilisateur
+    token = creer_jeton(str(db_user.id))
+
+    return {
+        "access_token": token,
+        "token_type": "bearer"
+    }
+
+
+# ==================================================
+# READ : RÉCUPÉRER MES CONTACTS
+# ==================================================
+
+@app.get(
+    "/personnes",
+    response_model=list[PersonResponse]
+)
+def get_persons(
+    db: Session = Depends(get_db),
+    user: User = Depends(utilisateur)
+):
+
+    # Retourner uniquement les contacts
+    # de l'utilisateur connecté
+    return db.query(Person).filter(
+        Person.owner_id == user.id
+    ).order_by(Person.nom).all()
+
+
+# ==================================================
+# READ : RÉCUPÉRER UN CONTACT PAR ID
+# ==================================================
+
+@app.get(
+    "/personnes/{person_id}",
+    response_model=PersonResponse
+)
+def get_person(
+    person_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(utilisateur)
+):
+
+    # Vérifier que le contact appartient à l'utilisateur
+    return trouver_contact(
+        person_id,
+        user,
+        db
+    )
+
+
+# ==================================================
+# CREATE : AJOUTER UN CONTACT
+# ==================================================
+
+@app.post(
+    "/personnes",
+    response_model=PersonResponse
+)
+def create_person(
+    person: PersonCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(utilisateur)
+):
+
+    # Vérifier si le numéro existe déjà
+    # dans les contacts de cet utilisateur
+    existe = db.query(Person).filter(
+        Person.telephone == person.telephone,
+        Person.owner_id == user.id
+    ).first()
+
+    if existe:
+
         raise HTTPException(
             status_code=400,
             detail="Ce numéro existe déjà"
         )
 
-    # Transformer les données Pydantic en objet SQLAlchemy
-    db_person = Person(**person.model_dump())
+    # Créer le contact
+    # Le propriétaire est déterminé par le JWT
+    db_person = Person(
+        nom=person.nom,
+        prenom=person.prenom,
+        telephone=person.telephone,
+        owner_id=user.id
+    )
 
     try:
 
-        # Ajouter le contact
         db.add(db_person)
 
-        # Enregistrer les modifications dans SQLite
         db.commit()
 
-        # Récupérer notamment l'identifiant généré
         db.refresh(db_person)
 
         return db_person
 
     except IntegrityError:
 
-        # Annuler la transaction en cas d'erreur
         db.rollback()
 
         raise HTTPException(
@@ -134,7 +373,7 @@ def create_person(
 
 
 # ==================================================
-# UPDATE : modifier un contact
+# UPDATE : MODIFIER UN CONTACT
 # ==================================================
 
 @app.put(
@@ -144,26 +383,26 @@ def create_person(
 def update_person(
     person_id: int,
     person: PersonCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(utilisateur)
 ):
 
-    # Rechercher le contact à modifier
-    db_person = db.get(Person, person_id)
+    # Vérifier que le contact appartient à l'utilisateur
+    db_person = trouver_contact(
+        person_id,
+        user,
+        db
+    )
 
-    if db_person is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Personne non trouvée"
-        )
-
-    # Vérifier que le téléphone n'appartient pas
-    # à un autre contact
+    # Vérifier les doublons dans ses propres contacts
     existe = db.query(Person).filter(
         Person.telephone == person.telephone,
+        Person.owner_id == user.id,
         Person.id != person_id
     ).first()
 
     if existe:
+
         raise HTTPException(
             status_code=400,
             detail="Ce numéro existe déjà"
@@ -174,10 +413,12 @@ def update_person(
     db_person.prenom = person.prenom
     db_person.telephone = person.telephone
 
+    # Le propriétaire ne peut pas être modifié
+
     try:
 
-        # Enregistrer les modifications
         db.commit()
+
         db.refresh(db_person)
 
         return db_person
@@ -193,30 +434,39 @@ def update_person(
 
 
 # ==================================================
-# DELETE : supprimer un contact
+# DELETE : SUPPRIMER UN CONTACT
 # ==================================================
 
 @app.delete("/personnes/{person_id}")
 def delete_person(
     person_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(utilisateur)
 ):
 
-    # Rechercher le contact
-    person = db.get(Person, person_id)
+    # Vérifier que le contact appartient à l'utilisateur
+    db_person = trouver_contact(
+        person_id,
+        user,
+        db
+    )
 
-    if person is None:
+    try:
+
+        # Supprimer uniquement son propre contact
+        db.delete(db_person)
+
+        db.commit()
+
+        return {
+            "message": "Personne supprimée avec succès"
+        }
+
+    except IntegrityError:
+
+        db.rollback()
+
         raise HTTPException(
-            status_code=404,
-            detail="Personne non trouvée"
+            status_code=400,
+            detail="Impossible de supprimer le contact"
         )
-
-    # Supprimer le contact
-    db.delete(person)
-
-    # Enregistrer la suppression
-    db.commit()
-
-    return {
-        "message": "Personne supprimée avec succès"
-    }

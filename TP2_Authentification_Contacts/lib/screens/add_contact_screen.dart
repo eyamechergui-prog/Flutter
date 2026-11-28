@@ -1,202 +1,196 @@
-
-// Importation des composants graphiques Flutter
+// Importation des composants Flutter
 import 'package:flutter/material.dart';
 
 // Importation du modèle Contact
 import '../models/contact.dart';
 
-// Importation des fonctions de validation
+// Importation des validateurs
 import '../utils/validators.dart';
 
-// Écran permettant d'ajouter ou de modifier un contact
-class AddContactScreen extends StatefulWidget {
+// Importation des traductions FR/AR
+import '../l10n/app_localizations.dart';
 
-  // Contact facultatif :
-  // null pour un ajout, non null pour une modification
+// Importation du bouton de langue
+import '../widgets/language_button.dart';
+
+// Écran d'ajout et de modification d'un contact
+class AddContactScreen extends StatefulWidget {
+  // Contact facultatif pour le mode modification
   final Contact? contact;
 
-  const AddContactScreen({
-    super.key,
-    this.contact,
-  });
+  const AddContactScreen({super.key, this.contact});
 
   @override
-  State<AddContactScreen> createState() =>
-      _AddContactScreenState();
+  State<AddContactScreen> createState() => _AddContactScreenState();
 }
 
 class _AddContactScreenState extends State<AddContactScreen> {
-
-  // Clé permettant de contrôler et de valider le formulaire
+  // Clé permettant de valider le formulaire
   final _formKey = GlobalKey<FormState>();
 
-  // Contrôleurs permettant de récupérer les saisies
-  final _nom = TextEditingController();
-  final _prenom = TextEditingController();
-  final _tel = TextEditingController();
+  // Contrôleurs des champs
+  late final TextEditingController _prenomController;
+  late final TextEditingController _nomController;
+  late final TextEditingController _telephoneController;
 
-  // Initialisation de l'écran
+  // Déterminer si le formulaire est en modification
+  bool get _estModification => widget.contact != null;
+
   @override
   void initState() {
     super.initState();
 
-    // Si un contact existe, préremplir les champs
-    if (widget.contact != null) {
-      _nom.text = widget.contact!.nom;
-      _prenom.text = widget.contact!.prenom;
-      _tel.text = widget.contact!.telephone;
-    }
+    // Préremplir les champs en mode modification
+    _prenomController = TextEditingController(
+      text: widget.contact?.prenom ?? '',
+    );
+
+    _nomController = TextEditingController(text: widget.contact?.nom ?? '');
+
+    _telephoneController = TextEditingController(
+      text: widget.contact?.telephone ?? '',
+    );
   }
 
-  // Fonction appelée lors du clic sur Enregistrer
-  void _valider() {
-
-    // Vérifier la validité de tous les champs
+  // Enregistrer les données du formulaire
+  void _enregistrer() {
+    // Vérifier la validité des champs
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    // Créer un objet Contact à partir des données saisies
+    // Construire le contact
     final contact = Contact(
+      // Conserver l'identifiant en modification
       id: widget.contact?.id,
-      nom: _nom.text.trim(),
-      prenom: _prenom.text.trim(),
-      telephone: _tel.text.trim(),
+
+      prenom: _prenomController.text.trim(),
+      nom: _nomController.text.trim(),
+      telephone: _telephoneController.text.trim(),
     );
 
-    // Fermer l'écran et retourner le contact
-    // à l'écran précédent
+    // Retourner le contact à l'écran précédent
     Navigator.pop(context, contact);
   }
 
-  // Libération des ressources lorsque l'écran est fermé
-  @override
-  void dispose() {
-    _nom.dispose();
-    _prenom.dispose();
-    _tel.dispose();
-
-    super.dispose();
-  }
-
-  // Construction de l'interface graphique
   @override
   Widget build(BuildContext context) {
-
-    // Déterminer si nous sommes en mode modification
-    final estModification = widget.contact != null;
+    // Récupérer les traductions actuelles
+    final l10n = AppLocalizations.of(context)!;
 
     return Scaffold(
-
-      // Barre supérieure de l'écran
+      // Barre supérieure
       appBar: AppBar(
-        title: Text(
-          estModification
-              ? 'Modifier un contact'
-              : 'Ajouter un contact',
-        ),
+        title: Text(_estModification ? l10n.editContact : l10n.addContact),
+
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
+
+        actions: const [LanguageButton()],
       ),
 
-      // SafeArea protège le contenu de l'écran
       body: SafeArea(
-
-        // Permet de défiler si l'écran est petit
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
 
-          // Création du formulaire
           child: Form(
             key: _formKey,
 
-            // Validation automatique après interaction
-            autovalidateMode:
-                AutovalidateMode.onUserInteraction,
+            // Actualiser les erreurs pendant la saisie
+            autovalidateMode: AutovalidateMode.onUserInteraction,
 
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
 
               children: [
+                const SizedBox(height: 15),
 
-                // Icône représentant un contact
-                const Icon(
-                  Icons.person_add,
+                // Icône selon le mode du formulaire
+                Icon(
+                  _estModification ? Icons.edit : Icons.person_add,
+
                   size: 80,
                   color: Colors.blue,
                 ),
 
                 const SizedBox(height: 30),
 
-                // Champ de saisie du prénom
+                // Champ prénom
                 TextFormField(
-                  controller: _prenom,
-                  validator: requis,
-                  decoration: const InputDecoration(
-                    labelText: 'Prénom',
-                    prefixIcon: Icon(Icons.person),
-                    border: OutlineInputBorder(),
+                  controller: _prenomController,
+
+                  decoration: InputDecoration(
+                    labelText: l10n.firstName,
+                    prefixIcon: const Icon(Icons.person),
+                    border: const OutlineInputBorder(),
                   ),
+
+                  // Validation bilingue
+                  validator: (value) => requis(value, l10n: l10n),
                 ),
 
                 const SizedBox(height: 20),
 
-                // Champ de saisie du nom
+                // Champ nom
                 TextFormField(
-                  controller: _nom,
-                  validator: requis,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom',
-                    prefixIcon: Icon(Icons.person_outline),
-                    border: OutlineInputBorder(),
+                  controller: _nomController,
+
+                  decoration: InputDecoration(
+                    labelText: l10n.lastName,
+                    prefixIcon: const Icon(Icons.person_outline),
+                    border: const OutlineInputBorder(),
                   ),
+
+                  validator: (value) => requis(value, l10n: l10n),
                 ),
 
                 const SizedBox(height: 20),
 
-                // Champ de saisie du numéro de téléphone
+                // Champ téléphone
                 TextFormField(
-                  controller: _tel,
+                  controller: _telephoneController,
 
-                  // Afficher un clavier adapté au téléphone
                   keyboardType: TextInputType.phone,
 
-                  // Utiliser le validateur de téléphone
-                  validator: telephone,
+                  // Conserver les numéros en LTR
+                  textDirection: TextDirection.ltr,
 
-                  decoration: const InputDecoration(
-                    labelText: 'Téléphone',
-                    prefixIcon: Icon(Icons.phone),
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: l10n.phone,
+                    prefixIcon: const Icon(Icons.phone),
+                    border: const OutlineInputBorder(),
                   ),
+
+                  validator: (value) => telephone(value, l10n: l10n),
                 ),
 
                 const SizedBox(height: 30),
 
-                // Bouton permettant de valider le formulaire
+                // Bouton d'enregistrement
                 ElevatedButton.icon(
-                  onPressed: _valider,
+                  onPressed: _enregistrer,
+
                   icon: const Icon(Icons.save),
-                  label: const Text('Enregistrer'),
+
+                  label: Text(l10n.save),
 
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.blue,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 16,
-                    ),
+
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
                 ),
 
                 const SizedBox(height: 12),
 
-                // Bouton permettant d'annuler la saisie
+                // Bouton d'annulation
                 OutlinedButton(
                   onPressed: () {
                     Navigator.pop(context);
                   },
-                  child: const Text('Annuler'),
+
+                  child: Text(l10n.cancel),
                 ),
               ],
             ),
@@ -204,5 +198,15 @@ class _AddContactScreenState extends State<AddContactScreen> {
         ),
       ),
     );
+  }
+
+  // Libérer les ressources
+  @override
+  void dispose() {
+    _prenomController.dispose();
+    _nomController.dispose();
+    _telephoneController.dispose();
+
+    super.dispose();
   }
 }

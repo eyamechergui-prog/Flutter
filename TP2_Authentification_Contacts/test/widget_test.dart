@@ -1,25 +1,35 @@
-// Importation des outils de test Flutter
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-// Importation de l'application principale
 import 'package:flutter_application_2/main.dart';
-
-// Importation de l'écran de connexion
 import 'package:flutter_application_2/screens/login_screen.dart';
 
-// Fonction principale des tests
 void main() {
-  // Vérifier que l'application démarre correctement
-  testWidgets('L application affiche la page de connexion', (
-    WidgetTester tester,
-  ) async {
-    // Construire l'application dans l'environnement de test
-    await tester.pumpWidget(const MyApp());
+  // Initialiser l'environnement de test Flutter
+  TestWidgetsFlutterBinding.ensureInitialized();
 
-    // Attendre la construction de l'interface
-    await tester.pumpAndSettle();
-
-    // Vérifier que la page de connexion est affichée
-    expect(find.byType(LoginScreen), findsOneWidget);
+  setUp(() {
+    // Simuler un stockage sécurisé vide :
+    // aucun utilisateur n'est connecté.
+    FlutterSecureStorage.setMockInitialValues(
+      <String, String>{},
+    );
   });
+
+  testWidgets(
+    'L application affiche la page de connexion',
+    (WidgetTester tester) async {
+      // Démarrer l'application
+      await tester.pumpWidget(const MyApp());
+
+      // Attendre la vérification de la session
+      await tester.pumpAndSettle();
+
+      // Vérifier que la page de connexion est affichée
+      expect(
+        find.byType(LoginScreen),
+        findsOneWidget,
+      );
+    },
+  );
 }

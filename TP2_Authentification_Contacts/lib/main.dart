@@ -9,52 +9,81 @@ import 'screens/login_screen.dart';
 import 'screens/signup_screen.dart';
 import 'screens/contacts_screen.dart';
 
-// Importation du modèle de gestion des contacts
+// Importation des Providers
 import 'providers/contacts_model.dart';
+import 'providers/locale_provider.dart';
 
-// Importation du repository REST
+// Importation des services
 import 'services/rest_repository.dart';
+import 'services/auth_service.dart';
 
-// Point d'entrée de l'application
+// Importation des traductions FR/AR
+import 'l10n/app_localizations.dart';
+
+// ==================================================
+// POINT D'ENTRÉE DE L'APPLICATION
+// ==================================================
+
 void main() {
-  // Initialisation de l'environnement Flutter
+  // Initialiser Flutter avant d'utiliser les plugins
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Démarrage de l'application avec Provider
+  // Démarrer l'application avec les Providers
   runApp(
-    ChangeNotifierProvider<ContactsModel>(
-      // Injection du repository REST dans ContactsModel
-      create: (_) => ContactsModel(RestRepository()),
+    MultiProvider(
+      providers: [
+        // Provider responsable des contacts
+        ChangeNotifierProvider<ContactsModel>(
+          create: (_) => ContactsModel(RestRepository()),
+        ),
 
-      // Application principale
+        // Provider responsable de la langue
+        ChangeNotifierProvider<LocaleProvider>(create: (_) => LocaleProvider()),
+      ],
+
       child: const MyApp(),
     ),
   );
 }
 
-// Application principale
+// ==================================================
+// APPLICATION PRINCIPALE
+// ==================================================
+
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    // Observer la langue sélectionnée
+    final localeProvider = context.watch<LocaleProvider?>();
+
     return MaterialApp(
       // Masquer la bannière Debug
       debugShowCheckedModeBanner: false,
 
-      // Titre de l'application
-      title: "Mon App d'Authentification",
+      // Titre traduit automatiquement
+      onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
 
-      // Configuration du thème
+      // Langue actuelle
+      locale: localeProvider?.locale ?? const Locale('fr'),
+
+      // Configuration des traductions
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+
+      // Langues disponibles
+      supportedLocales: AppLocalizations.supportedLocales,
+
+      // Thème de l'application
       theme: ThemeData(primarySwatch: Colors.blue),
 
       // Route initiale
       initialRoute: '/',
 
-      // Configuration des routes de navigation
+      // Configuration des routes
       routes: {
-        // Page d'accueil
-        '/': (context) => const LoginScreen(),
+        // Vérifier la session au démarrage
+        '/': (context) => const AuthGuard(),
 
         // Page de connexion
         '/login': (context) => const LoginScreen(),
@@ -62,8 +91,57 @@ class MyApp extends StatelessWidget {
         // Page d'inscription
         '/signup': (context) => const SignUpScreen(),
 
-        // Page de gestion des contacts
-        '/contacts': (context) => const ContactsScreen(),
+        // Route protégée des contacts
+        '/contacts': (context) => const AuthGuard(),
+      },
+    );
+  }
+}
+
+// ==================================================
+// PROTECTION DES ROUTES : AUTH GUARD
+// ==================================================
+
+class AuthGuard extends StatefulWidget {
+  const AuthGuard({super.key});
+
+  @override
+  State<AuthGuard> createState() => _AuthGuardState();
+}
+
+class _AuthGuardState extends State<AuthGuard> {
+  // Résultat de la vérification de la session
+  late final Future<bool> _sessionFuture;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Vérifier la session une seule fois
+    // lors de l'ouverture de la route
+    _sessionFuture = AuthService.isLoggedIn();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _sessionFuture,
+
+      builder: (context, snapshot) {
+        // Attendre la vérification du jeton
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        // Autoriser l'accès si le jeton est valide
+        if (snapshot.data == true) {
+          return const ContactsScreen();
+        }
+
+        // Sinon afficher la page de connexion
+        return const LoginScreen();
       },
     );
   }

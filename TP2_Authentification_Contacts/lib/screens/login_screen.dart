@@ -1,7 +1,16 @@
-
+// Importation des composants Flutter
 import 'package:flutter/material.dart';
-import '../data/user_data.dart';
 
+// Importation du service d'authentification JWT
+import '../services/auth_service.dart';
+
+// Importation du système de traduction
+import '../l10n/app_localizations.dart';
+
+// Importation du bouton de changement de langue
+import '../widgets/language_button.dart';
+
+// Écran de connexion
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -10,48 +19,120 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  // Contrôleurs des champs
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  // Masquer le mot de passe
   bool _obscurePassword = true;
 
-  void _handleLogin() {
-    String email = _emailController.text.trim();
-    String password = _passwordController.text;
+  // Indicateur de chargement
+  bool _isLoading = false;
 
+  // ==================================================
+  // AUTHENTIFICATION AVEC FASTAPI
+  // ==================================================
+
+  Future<void> _handleLogin() async {
+    final l10n = AppLocalizations.of(context)!;
+
+    // Empêcher plusieurs connexions simultanées
+    if (_isLoading) return;
+
+    // Récupérer les informations saisies
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    // Vérifier les champs obligatoires
     if (email.isEmpty || password.isEmpty) {
-      _showErrorDialog('Veuillez remplir tous les champs');
+      _showErrorDialog(l10n.fillAllFields);
       return;
     }
 
+    // Vérifier l'adresse email
     if (!email.contains('@')) {
-      _showErrorDialog('Veuillez entrer un email valide');
+      _showErrorDialog(l10n.invalidEmail);
       return;
     }
 
-    // Vérification dans la liste des utilisateurs
-    bool isValid = UserData.login(email, password);
+    // Activer le chargement
+    setState(() {
+      _isLoading = true;
+    });
 
-    if (isValid) {
-      Navigator.pushReplacementNamed(context, '/contacts');
-    } else {
-      _showErrorDialog(
-        'Email ou mot de passe incorrect',
+    try {
+      // Envoyer les identifiants à FastAPI
+      // AuthService récupère et enregistre le JWT
+      await AuthService.login(
+        email: email,
+        password: password,
       );
+
+      // Vérifier que l'écran est toujours actif
+      if (!mounted) return;
+
+      // Rediriger vers la liste des contacts
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/contacts',
+        (route) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      // Traduire le message d'erreur
+      _showErrorDialog(_traduireErreur(e));
+    } finally {
+      // Désactiver le chargement
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
+
+  // ==================================================
+  // TRADUCTION DES ERREURS
+  // ==================================================
+
+  String _traduireErreur(Object erreur) {
+    final l10n = AppLocalizations.of(context)!;
+
+    final message = erreur.toString().toLowerCase();
+
+    if (message.contains('email ou mot de passe incorrect')) {
+      return l10n.invalidCredentials;
+    }
+
+    if (message.contains('serveur injoignable')) {
+      return l10n.serverUnavailable;
+    }
+
+    if (message.contains('délai de réponse dépassé')) {
+      return l10n.timeout;
+    }
+
+    return l10n.serverError;
+  }
+
+  // ==================================================
+  // AFFICHAGE DES ERREURS
+  // ==================================================
 
   void _showErrorDialog(String message) {
     showDialog(
       context: context,
       builder: (dialogContext) {
+        final l10n = AppLocalizations.of(dialogContext)!;
+
         return AlertDialog(
-          title: const Text('Erreur'),
+          title: Text(l10n.error),
           content: Text(message),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('OK'),
+              child: Text(l10n.ok),
             ),
           ],
         );
@@ -59,26 +140,47 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // ==================================================
+  // INTERFACE GRAPHIQUE
+  // ==================================================
+
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Scaffold(
       backgroundColor: Colors.grey[100],
+
+      // Barre supérieure avec changement de langue
+      appBar: AppBar(
+        backgroundColor: Colors.grey[100],
+        elevation: 0,
+        automaticallyImplyLeading: false,
+        actions: const [
+          LanguageButton(color: Colors.blue),
+          SizedBox(width: 15),
+        ],
+      ),
+
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
+                // Icône utilisateur
                 const Icon(
                   Icons.account_circle,
                   size: 80,
                   color: Colors.blue,
                 ),
+
                 const SizedBox(height: 20),
 
-                const Text(
-                  'Connexion',
-                  style: TextStyle(
+                // Titre de connexion traduit
+                Text(
+                  l10n.login,
+                  style: const TextStyle(
                     fontSize: 32,
                     fontWeight: FontWeight.bold,
                     color: Colors.blue,
@@ -87,13 +189,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 const SizedBox(height: 40),
 
+                // Champ email
                 TextField(
                   controller: _emailController,
+                  enabled: !_isLoading,
                   keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Email',
-                    prefixIcon: Icon(Icons.email),
-                    border: OutlineInputBorder(),
+                  textDirection: TextDirection.ltr,
+                  decoration: InputDecoration(
+                    labelText: l10n.email,
+                    prefixIcon: const Icon(Icons.email),
+                    border: const OutlineInputBorder(),
                     filled: true,
                     fillColor: Colors.white,
                   ),
@@ -101,16 +206,23 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 const SizedBox(height: 20),
 
+                // Champ mot de passe
                 TextField(
                   controller: _passwordController,
+                  enabled: !_isLoading,
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
-                    labelText: 'Mot de passe',
+                    labelText: l10n.password,
                     prefixIcon: const Icon(Icons.lock),
                     border: const OutlineInputBorder(),
                     filled: true,
                     fillColor: Colors.white,
+
+                    // Afficher ou masquer le mot de passe
                     suffixIcon: IconButton(
+                      tooltip: _obscurePassword
+                          ? l10n.showPassword
+                          : l10n.hidePassword,
                       icon: Icon(
                         _obscurePassword
                             ? Icons.visibility
@@ -127,46 +239,70 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 const SizedBox(height: 30),
 
+                // Bouton de connexion
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: _handleLogin,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 15),
-                      child: Text(
-                        'Se connecter',
-                        style: TextStyle(fontSize: 18),
+                    onPressed: _isLoading ? null : _handleLogin,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 15,
                       ),
+
+                      // Afficher un chargement pendant la requête
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 24,
+                              width: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3,
+                              ),
+                            )
+                          : Text(
+                              l10n.loginButton,
+                              style: const TextStyle(fontSize: 18),
+                            ),
                     ),
                   ),
                 ),
 
                 const SizedBox(height: 20),
 
-                const Row(
+                // Séparateur
+                Row(
                   children: [
-                    Expanded(child: Divider()),
+                    const Expanded(child: Divider()),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10),
-                      child: Text('Ou'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                      ),
+                      child: Text(l10n.or),
                     ),
-                    Expanded(child: Divider()),
+                    const Expanded(child: Divider()),
                   ],
                 ),
 
                 const SizedBox(height: 20),
 
+                // Bouton de création de compte
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(
-                    onPressed: () {
-                      Navigator.pushNamed(context, '/signup');
-                    },
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 15),
+                    onPressed: _isLoading
+                        ? null
+                        : () {
+                            Navigator.pushNamed(
+                              context,
+                              '/signup',
+                            );
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 15,
+                      ),
                       child: Text(
-                        'Créer un compte',
-                        style: TextStyle(fontSize: 18),
+                        l10n.createAccount,
+                        style: const TextStyle(fontSize: 18),
                       ),
                     ),
                   ),
@@ -179,6 +315,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // Libération des contrôleurs
   @override
   void dispose() {
     _emailController.dispose();

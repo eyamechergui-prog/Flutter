@@ -1,34 +1,35 @@
+// Importation des traductions FR/AR
+import '../l10n/app_localizations.dart';
 
-// Fonction permettant de vérifier qu'un champ obligatoire
-// n'est pas vide
-String? requis(String? value) {
-  // Vérifier si la valeur est null ou vide
+// Vérifier qu'un champ obligatoire est renseigné
+String? requis(String? value, {AppLocalizations? l10n}) {
+  // Vérifier si la valeur est nulle ou vide
   if (value == null || value.trim().isEmpty) {
-    return 'Obligatoire';
+    // Message traduit ou français par défaut
+    return l10n?.requiredField ?? 'Obligatoire';
   }
 
-  // null signifie que la saisie est valide
+  // La saisie est valide
   return null;
 }
 
-// Fonction permettant de valider un numéro de téléphone
-String? telephone(String? value) {
-  // Vérifier d'abord que le champ est renseigné
-  final erreur = requis(value);
+// Vérifier le format du numéro de téléphone
+String? telephone(String? value, {AppLocalizations? l10n}) {
+  // Vérifier que le champ est renseigné
+  final erreur = requis(value, l10n: l10n);
 
   if (erreur != null) {
     return erreur;
   }
 
-  // Expression régulière autorisant les chiffres,
-  // les espaces et un signe + facultatif au début
+  // Expression régulière du cours
   final regex = RegExp(r'^\+?[0-9 ]{8,15}$');
 
-  // Vérifier que le numéro respecte le format attendu
+  // Vérifier le format du numéro
   if (!regex.hasMatch(value!.trim())) {
-    return 'Numéro invalide';
+    return l10n?.invalidPhone ?? 'Numéro invalide';
   }
 
-  // Le numéro est valide selon le format du cours
+  // Le numéro est valide
   return null;
 }

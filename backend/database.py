@@ -1,38 +1,70 @@
-
 # Importation des composants SQLAlchemy
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-# Adresse de la base de données SQLite
-URL = "sqlite:///./contacts.db"
+# Importation pour localiser la base SQLite
+from pathlib import Path
 
-# Création du moteur de connexion à SQLite
+
+# ==================================================
+# CONFIGURATION DE LA BASE DE DONNÉES
+# ==================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+DB_PATH = BASE_DIR / "contacts.db"
+
+URL = f"sqlite:///{DB_PATH.as_posix()}"
+
+
+# ==================================================
+# CRÉATION DU MOTEUR SQLALCHEMY
+# ==================================================
+
 engine = create_engine(
     URL,
     connect_args={"check_same_thread": False}
 )
 
-# Configuration des sessions de base de données
+
+# Activer la vérification des clés étrangères SQLite
+@event.listens_for(engine, "connect")
+def activer_cles_etrangeres(dbapi_connection, connection_record):
+
+    cursor = dbapi_connection.cursor()
+
+    cursor.execute("PRAGMA foreign_keys=ON")
+
+    cursor.close()
+
+
+# ==================================================
+# CONFIGURATION DES SESSIONS
+# ==================================================
+
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
     bind=engine
 )
 
-# Classe de base utilisée par les modèles
+
+# Classe de base des modèles
 Base = declarative_base()
 
 
-# Fonction permettant d'obtenir une session
+# ==================================================
+# RÉCUPÉRATION D'UNE SESSION
+# ==================================================
+
 def get_db():
 
-    # Ouvrir une session
     db = SessionLocal()
 
     try:
-        # Fournir la session à la route FastAPI
+
         yield db
 
     finally:
-        # Fermer la session après utilisation
+
         db.close()

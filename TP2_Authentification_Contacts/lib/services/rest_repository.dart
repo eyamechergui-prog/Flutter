@@ -1,12 +1,8 @@
-
 // Importation pour convertir les données JSON
 import 'dart:convert';
 
 // Importation pour gérer les délais d'attente
 import 'dart:async';
-
-// Importation permettant de détecter la plateforme
-import 'package:flutter/foundation.dart';
 
 // Importation du package HTTP
 import 'package:http/http.dart' as http;
@@ -17,181 +13,196 @@ import '../models/contact.dart';
 // Importation du contrat ContactRepository
 import 'contact_repository.dart';
 
-// Repository permettant de communiquer avec FastAPI
+// Importation du service d'authentification JWT
+import 'auth_service.dart';
+
+// ==================================================
+// REPOSITORY REST SÉCURISÉ PAR JWT
+// ==================================================
+
 class RestRepository implements ContactRepository {
-
-  // Adresse de l'API selon la plateforme utilisée
+  // Adresse de l'API des contacts
   static String get baseUrl {
-
-    // Adresse utilisée depuis Chrome
-    if (kIsWeb) {
-      return 'http://127.0.0.1:8000/personnes';
-    }
-
-    // Adresse utilisée depuis l'émulateur Android
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/personnes';
-    }
-
-    // Adresse utilisée depuis le PC
-    return 'http://127.0.0.1:8000/personnes';
+    return '${AuthService.baseUrl}/personnes';
   }
 
-  // En-têtes des requêtes HTTP
-  static const Map<String, String> _headers = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-  };
-
-  // Délai maximum d'attente d'une réponse
+  // Délai maximum d'attente
   static const _timeout = Duration(seconds: 10);
 
-  // Fonction permettant de décoder une réponse JSON
-  dynamic _decode(http.Response response) {
-    return jsonDecode(
-      utf8.decode(response.bodyBytes),
-    );
+  // ==================================================
+  // CONSTRUCTION DES EN-TÊTES AVEC JWT
+  // ==================================================
+
+  Future<Map<String, String>> _getHeaders() async {
+    // Récupérer le jeton depuis le stockage sécurisé
+    final token = await AuthService.recupererToken();
+
+    // Vérifier que le jeton existe
+    if (token == null || token.isEmpty) {
+      throw Exception('Authentification obligatoire');
+    }
+
+    // Ajouter le JWT aux en-têtes HTTP
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
   }
 
-  // Fonction permettant de vérifier la réponse du serveur
-  void _verifierResponse(http.Response response) {
+  // ==================================================
+  // DÉCODAGE JSON
+  // ==================================================
 
-    // Les codes HTTP 2xx correspondent à un succès
-    if (response.statusCode >= 200 &&
-        response.statusCode < 300) {
+  dynamic _decode(http.Response response) {
+    return jsonDecode(utf8.decode(response.bodyBytes));
+  }
+
+  // ==================================================
+  // VÉRIFICATION DE LA RÉPONSE HTTP
+  // ==================================================
+
+  Future<void> _verifierResponse(http.Response response) async {
+    // Les codes 2xx correspondent à un succès
+    if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
     }
 
-    // Gérer les messages d'erreur retournés par FastAPI
+    // Gérer les jetons invalides ou expirés
+    if (response.statusCode == 401) {
+      // Supprimer le jeton devenu invalide
+      await AuthService.logout();
+
+      throw Exception('Session expirée');
+    }
+
+    // Message d'erreur par défaut
     String message = 'Erreur serveur : ${response.statusCode}';
 
     try {
       final data = _decode(response);
 
+      // Récupérer le message retourné par FastAPI
       if (data is Map && data['detail'] is String) {
         message = data['detail'] as String;
       } else if (response.statusCode == 422) {
         message = 'Données invalides';
       }
-
     } on FormatException {
-      // Conserver le message par défaut si la réponse
-      // n'est pas au format JSON
+      // Conserver le message par défaut
     }
 
     throw Exception(message);
   }
 
-  // Fonction commune pour gérer les erreurs réseau
-  Future<http.Response> _executer(
-    Future<http.Response> requete,
-  ) async {
+  // ==================================================
+  // GESTION DES REQUÊTES HTTP
+  // ==================================================
 
+  Future<http.Response> _executer(Future<http.Response> requete) async {
     try {
-
       // Attendre la réponse du serveur
       final response = await requete.timeout(_timeout);
 
       // Vérifier le code HTTP
-      _verifierResponse(response);
+      await _verifierResponse(response);
 
       return response;
-
     } on TimeoutException {
-
       throw Exception('Délai de réponse dépassé');
-
     } on http.ClientException {
-
       throw Exception('Serveur injoignable');
     }
   }
 
-  // READ : récupérer tous les contacts
+  // ==================================================
+  // READ : RÉCUPÉRER TOUS LES CONTACTS
+  // ==================================================
+
   @override
   Future<List<Contact>> lister() async {
+    // Récupérer les en-têtes contenant le JWT
+    final headers = await _getHeaders();
 
-    // Envoyer une requête GET
+    // Envoyer une requête GET sécurisée
     final response = await _executer(
-      http.get(
-        Uri.parse(baseUrl),
-        headers: _headers,
-      ),
+      http.get(Uri.parse(baseUrl), headers: headers),
     );
 
     // Convertir la réponse JSON en liste
     final data = _decode(response) as List;
 
-    // Transformer chaque élément en objet Contact
+    // Transformer les données en objets Contact
     return data.map((json) {
-      return Contact.fromJson(
-        json as Map<String, dynamic>,
-      );
+      return Contact.fromJson(json as Map<String, dynamic>);
     }).toList();
   }
 
-  // CREATE : ajouter un nouveau contact
+  // ==================================================
+  // CREATE : AJOUTER UN CONTACT
+  // ==================================================
+
   @override
   Future<Contact> ajouter(Contact contact) async {
+    // Récupérer les en-têtes sécurisés
+    final headers = await _getHeaders();
 
-    // Convertir le contact en Map
+    // Convertir le contact en JSON
     final data = contact.toJson();
 
-    // Le serveur génère automatiquement l'identifiant
+    // L'identifiant sera généré par SQLite
     data.remove('id');
 
-    // Envoyer une requête POST
+    // Envoyer la requête POST
     final response = await _executer(
-      http.post(
-        Uri.parse(baseUrl),
-        headers: _headers,
-        body: jsonEncode(data),
-      ),
+      http.post(Uri.parse(baseUrl), headers: headers, body: jsonEncode(data)),
     );
 
-    // Retourner le contact créé par le serveur
-    return Contact.fromJson(
-      _decode(response) as Map<String, dynamic>,
-    );
+    // Retourner le contact créé
+    return Contact.fromJson(_decode(response) as Map<String, dynamic>);
   }
 
-  // UPDATE : modifier un contact
+  // ==================================================
+  // UPDATE : MODIFIER UN CONTACT
+  // ==================================================
+
   @override
   Future<Contact> modifier(Contact contact) async {
-
-    // Vérifier que le contact possède un identifiant
+    // Vérifier la présence de l'identifiant
     if (contact.id == null) {
       throw Exception('Identifiant manquant');
     }
 
+    // Récupérer les en-têtes sécurisés
+    final headers = await _getHeaders();
+
+    // Préparer les données à modifier
     final data = contact.toJson();
     data.remove('id');
 
-    // Envoyer une requête PUT avec l'identifiant
+    // Envoyer la requête PUT
     final response = await _executer(
       http.put(
         Uri.parse('$baseUrl/${contact.id}'),
-        headers: _headers,
+        headers: headers,
         body: jsonEncode(data),
       ),
     );
 
     // Retourner le contact modifié
-    return Contact.fromJson(
-      _decode(response) as Map<String, dynamic>,
-    );
+    return Contact.fromJson(_decode(response) as Map<String, dynamic>);
   }
 
-  // DELETE : supprimer un contact
+  // ==================================================
+  // DELETE : SUPPRIMER UN CONTACT
+  // ==================================================
+
   @override
   Future<void> supprimer(int id) async {
+    // Récupérer les en-têtes sécurisés
+    final headers = await _getHeaders();
 
-    // Envoyer une requête DELETE au serveur
-    await _executer(
-      http.delete(
-        Uri.parse('$baseUrl/$id'),
-        headers: _headers,
-      ),
-    );
+    // Envoyer la requête DELETE
+    await _executer(http.delete(Uri.parse('$baseUrl/$id'), headers: headers));
   }
 }

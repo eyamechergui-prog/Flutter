@@ -1,5 +1,18 @@
+# Environnement virtuel Python
 .venv/
+
+# Fichiers temporaires Python
 __pycache__/
 *.pyc
+
+# Bases de données SQLite
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Variables d'environnement confidentielles
 .env
+
+# Fichiers temporaires de tests
+.pytest_cache/

@@ -1,27 +1,28 @@
-
 // Importation des composants graphiques Flutter
 import 'package:flutter/material.dart';
 
 // Importation du modèle Contact
 import '../models/contact.dart';
 
+// Importation des traductions FR/AR
+import '../l10n/app_localizations.dart';
+
+// Importation du bouton de changement de langue
+import '../widgets/language_button.dart';
+
 // Importation du formulaire de modification
 import 'add_contact_screen.dart';
 
 // Écran permettant de consulter les détails d'un contact
 class ContactDetailScreen extends StatelessWidget {
-
-  // Contact dont on souhaite afficher les informations
   final Contact contact;
 
-  // Constructeur de l'écran
-  const ContactDetailScreen({
-    super.key,
-    required this.contact,
-  });
+  const ContactDetailScreen({super.key, required this.contact});
 
   @override
   Widget build(BuildContext context) {
+    // Récupérer les traductions actuelles
+    final l10n = AppLocalizations.of(context)!;
 
     // Récupérer l'initiale du prénom
     final initiale = contact.prenom.trim().isNotEmpty
@@ -29,12 +30,12 @@ class ContactDetailScreen extends StatelessWidget {
         : '?';
 
     return Scaffold(
-
-      // Barre supérieure de l'écran
+      // Barre supérieure
       appBar: AppBar(
-        title: const Text('Détail du contact'),
+        title: Text(l10n.contactDetails),
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
+        actions: const [LanguageButton()],
       ),
 
       body: SafeArea(
@@ -45,7 +46,6 @@ class ContactDetailScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
 
             children: [
-
               const SizedBox(height: 30),
 
               // Avatar du contact
@@ -53,10 +53,7 @@ class ContactDetailScreen extends StatelessWidget {
                 radius: 55,
                 backgroundColor: Colors.blue,
                 foregroundColor: Colors.white,
-                child: Text(
-                  initiale,
-                  style: const TextStyle(fontSize: 45),
-                ),
+                child: Text(initiale, style: const TextStyle(fontSize: 45)),
               ),
 
               const SizedBox(height: 20),
@@ -76,11 +73,8 @@ class ContactDetailScreen extends StatelessWidget {
               // Carte contenant le prénom
               Card(
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.person,
-                    color: Colors.blue,
-                  ),
-                  title: const Text('Prénom'),
+                  leading: const Icon(Icons.person, color: Colors.blue),
+                  title: Text(l10n.firstName),
                   subtitle: Text(contact.prenom),
                 ),
               ),
@@ -88,11 +82,8 @@ class ContactDetailScreen extends StatelessWidget {
               // Carte contenant le nom
               Card(
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.person_outline,
-                    color: Colors.blue,
-                  ),
-                  title: const Text('Nom'),
+                  leading: const Icon(Icons.person_outline, color: Colors.blue),
+                  title: Text(l10n.lastName),
                   subtitle: Text(contact.nom),
                 ),
               ),
@@ -100,12 +91,13 @@ class ContactDetailScreen extends StatelessWidget {
               // Carte contenant le téléphone
               Card(
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.phone,
-                    color: Colors.blue,
+                  leading: const Icon(Icons.phone, color: Colors.blue),
+                  title: Text(l10n.phone),
+                  subtitle: Text(
+                    contact.telephone,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.start,
                   ),
-                  title: const Text('Téléphone'),
-                  subtitle: Text(contact.telephone),
                 ),
               ),
 
@@ -114,48 +106,43 @@ class ContactDetailScreen extends StatelessWidget {
               // Bouton de modification du contact
               ElevatedButton.icon(
                 onPressed: () async {
-
-                  // Ouvrir le formulaire avec le contact existant
-                  final resultat =
-                      await Navigator.push<Contact>(
+                  // Ouvrir le formulaire de modification
+                  final resultat = await Navigator.push<Contact>(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => AddContactScreen(
-                        contact: contact,
-                      ),
+                      builder: (_) => AddContactScreen(contact: contact),
                     ),
                   );
 
-                  // Vérifier que l'écran est toujours actif
+                  // Vérifier que l'écran est encore actif
                   if (!context.mounted) return;
 
                   // Retourner le contact modifié
-                  // à l'écran principal
                   if (resultat != null) {
                     Navigator.pop(context, resultat);
                   }
                 },
 
                 icon: const Icon(Icons.edit),
-                label: const Text('Modifier le contact'),
+
+                // Libellé traduit
+                label: Text(l10n.editContact),
 
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.blue,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 16,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
               ),
 
               const SizedBox(height: 12),
 
-              // Bouton de retour à la liste
+              // Bouton de retour
               OutlinedButton(
                 onPressed: () {
                   Navigator.pop(context);
                 },
-                child: const Text('Retour'),
+                child: Text(l10n.back),
               ),
             ],
           ),

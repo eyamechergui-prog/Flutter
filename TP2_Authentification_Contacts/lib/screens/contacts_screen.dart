@@ -7,17 +7,27 @@ import 'package:provider/provider.dart';
 // Importation du modèle Contact
 import '../models/contact.dart';
 
-// Importation du modèle de gestion d'état
+// Importation du Provider des contacts
 import '../providers/contacts_model.dart';
 
-// Importation du widget ContactCard
+// Importation du service d'authentification
+import '../services/auth_service.dart';
+
+// Importation des traductions FR/AR
+import '../l10n/app_localizations.dart';
+
+// Importation des widgets
 import '../widgets/contact_card.dart';
+import '../widgets/language_button.dart';
 
 // Importation des écrans
 import 'add_contact_screen.dart';
 import 'contact_detail_screen.dart';
 
-// Écran principal des contacts
+// ==================================================
+// ÉCRAN PRINCIPAL DES CONTACTS
+// ==================================================
+
 class ContactsScreen extends StatefulWidget {
   const ContactsScreen({super.key});
 
@@ -26,7 +36,13 @@ class ContactsScreen extends StatefulWidget {
 }
 
 class _ContactsScreenState extends State<ContactsScreen> {
-  // Initialisation de l'écran
+  // Indicateur de déconnexion en cours
+  bool _deconnexionEnCours = false;
+
+  // ==================================================
+  // INITIALISATION
+  // ==================================================
+
   @override
   void initState() {
     super.initState();
@@ -34,100 +50,260 @@ class _ContactsScreenState extends State<ContactsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
 
-      final model = context.read<ContactsModel>();
-
       // Réinitialiser la recherche
-      model.rechercher('');
+      context.read<ContactsModel>().rechercher('');
 
       // Charger les contacts depuis FastAPI
-      model.charger();
+      _chargerContacts();
     });
   }
 
-  // Actualiser les contacts
-  Future<void> _chargerContacts() async {
-    await context.read<ContactsModel>().charger();
+  // ==================================================
+  // DÉCONNEXION SÉCURISÉE
+  // ==================================================
+
+  Future<void> _deconnecter() async {
+    // Empêcher plusieurs déconnexions simultanées
+    if (!mounted || _deconnexionEnCours) return;
+
+    setState(() {
+      _deconnexionEnCours = true;
+    });
+
+    // Récupérer le Provider
+    final model = context.read<ContactsModel>();
+
+    // Vider les contacts conservés en mémoire
+    model.reinitialiser();
+
+    try {
+      // Supprimer le JWT du stockage sécurisé
+      await AuthService.logout();
+
+      if (!mounted) return;
+
+      // Rediriger vers la connexion
+      // Supprimer les anciennes routes de navigation
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    } catch (e) {
+      if (!mounted) return;
+
+      // Informer l'utilisateur en cas d'erreur
+      _afficherMessage(AppLocalizations.of(context)!.serverError);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _deconnexionEnCours = false;
+        });
+      }
+    }
   }
 
-  // Afficher un message à l'utilisateur
+  // ==================================================
+  // DÉTECTION DES ERREURS D'AUTHENTIFICATION
+  // ==================================================
+
+  bool _estErreurAuthentification(String message) {
+    final texte = message.toLowerCase();
+
+    return texte.contains('session expirée') ||
+        texte.contains('authentification obligatoire') ||
+        texte.contains('jeton invalide') ||
+        texte.contains('utilisateur non trouvé');
+  }
+
+  // ==================================================
+  // GESTION DES ERREURS
+  // ==================================================
+
+  Future<void> _gererErreur(String message) async {
+    if (!mounted || _deconnexionEnCours) return;
+
+    // Si le jeton est absent, invalide ou expiré
+    if (_estErreurAuthentification(message)) {
+      // Déconnexion automatique
+      await _deconnecter();
+
+      return;
+    }
+
+    // Sinon afficher une erreur traduite
+    _afficherMessage(_traduireErreur(message));
+  }
+
+  // ==================================================
+  // CHARGEMENT DES CONTACTS
+  // ==================================================
+
+  Future<void> _chargerContacts() async {
+    if (_deconnexionEnCours) return;
+
+    final model = context.read<ContactsModel>();
+
+    // Charger la liste des contacts
+    await model.charger();
+
+    if (!mounted || _deconnexionEnCours) return;
+
+    // Vérifier les erreurs d'authentification
+    final erreur = model.error;
+
+    if (erreur != null && _estErreurAuthentification(erreur)) {
+      await _deconnecter();
+    }
+  }
+
+  // ==================================================
+  // TRADUCTION DES ERREURS
+  // ==================================================
+
+  String _traduireErreur(String message) {
+    final l10n = AppLocalizations.of(context)!;
+
+    if (message.contains('Serveur injoignable')) {
+      return l10n.serverUnavailable;
+    }
+
+    if (message.contains('Délai de réponse dépassé')) {
+      return l10n.timeout;
+    }
+
+    if (message.contains('Numéro invalide')) {
+      return l10n.invalidPhone;
+    }
+
+    if (message.contains('Erreur serveur')) {
+      return l10n.serverError;
+    }
+
+    return message.replaceFirst('Exception: ', '');
+  }
+
+  // ==================================================
+  // AFFICHAGE DES MESSAGES
+  // ==================================================
+
   void _afficherMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  // Ajouter un contact
+  // ==================================================
+  // AJOUTER UN CONTACT
+  // ==================================================
+
   Future<void> _ajouterContact() async {
+    if (_deconnexionEnCours) return;
+
     // Ouvrir le formulaire d'ajout
     final contact = await Navigator.push<Contact>(
       context,
       MaterialPageRoute(builder: (_) => const AddContactScreen()),
     );
 
-    if (contact == null || !mounted) return;
+    if (contact == null || !mounted || _deconnexionEnCours) {
+      return;
+    }
 
     try {
-      // Ajouter le contact avec Provider
-      await context.read<ContactsModel>().ajouter(contact);
+      final model = context.read<ContactsModel>();
 
-      if (!mounted) return;
+      // Ajouter le contact depuis FastAPI
+      await model.ajouter(contact);
 
-      _afficherMessage('Contact ajouté avec succès');
+      if (!mounted || _deconnexionEnCours) return;
+
+      // Vérifier les erreurs lors de l'actualisation
+      if (model.error != null) {
+        await _gererErreur(model.error!);
+        return;
+      }
+
+      // Afficher le message de réussite
+      _afficherMessage(AppLocalizations.of(context)!.contactAdded);
     } catch (e) {
-      if (!mounted) return;
-
-      _afficherMessage(e.toString());
+      await _gererErreur(e.toString());
     }
   }
 
-  // Consulter et modifier un contact
+  // ==================================================
+  // CONSULTER ET MODIFIER UN CONTACT
+  // ==================================================
+
   Future<void> _ouvrirDetail(Contact contact) async {
+    if (_deconnexionEnCours) return;
+
+    // Ouvrir la page de détail
     final resultat = await Navigator.push<Contact>(
       context,
       MaterialPageRoute(builder: (_) => ContactDetailScreen(contact: contact)),
     );
 
-    if (resultat == null || !mounted) return;
+    if (resultat == null || !mounted || _deconnexionEnCours) {
+      return;
+    }
 
     try {
-      // Modifier le contact avec Provider
-      await context.read<ContactsModel>().modifier(resultat);
+      final model = context.read<ContactsModel>();
 
-      if (!mounted) return;
+      // Modifier le contact
+      await model.modifier(resultat);
 
-      _afficherMessage('Contact modifié avec succès');
+      if (!mounted || _deconnexionEnCours) return;
+
+      // Vérifier les erreurs d'actualisation
+      if (model.error != null) {
+        await _gererErreur(model.error!);
+        return;
+      }
+
+      // Afficher le message de réussite
+      _afficherMessage(AppLocalizations.of(context)!.contactUpdated);
     } catch (e) {
-      if (!mounted) return;
-
-      _afficherMessage(e.toString());
+      await _gererErreur(e.toString());
     }
   }
 
-  // Supprimer un contact
+  // ==================================================
+  // SUPPRIMER UN CONTACT
+  // ==================================================
+
   Future<bool> _supprimerContact(Contact contact) async {
-    if (contact.id == null) return false;
+    if (contact.id == null || _deconnexionEnCours) {
+      return false;
+    }
 
     // Demander une confirmation
     final confirmation = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Supprimer le contact'),
 
-          content: Text('Voulez-vous supprimer ${contact.nomComplet} ?'),
+      builder: (dialogContext) {
+        final l10n = AppLocalizations.of(dialogContext)!;
+
+        return AlertDialog(
+          title: Text(l10n.deleteContact),
+
+          content: Text(l10n.deleteConfirmation(contact.nomComplet)),
 
           actions: [
+            // Annuler la suppression
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-
-              child: const Text('Annuler'),
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: Text(l10n.cancel),
             ),
 
+            // Confirmer la suppression
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-
-              child: const Text(
-                'Supprimer',
-                style: TextStyle(color: Colors.red),
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: Text(
+                l10n.delete,
+                style: const TextStyle(color: Colors.red),
               ),
             ),
           ],
@@ -135,7 +311,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
       },
     );
 
-    if (confirmation != true || !mounted) return false;
+    if (confirmation != true || !mounted || _deconnexionEnCours) {
+      return false;
+    }
 
     try {
       // Supprimer le contact sur le serveur
@@ -144,20 +322,23 @@ class _ContactsScreenState extends State<ContactsScreen> {
         actualiser: false,
       );
 
-      return mounted;
+      return mounted && !_deconnexionEnCours;
     } catch (e) {
-      if (mounted) {
-        _afficherMessage(e.toString());
-      }
+      await _gererErreur(e.toString());
 
       return false;
     }
   }
 
-  // Construction de l'interface graphique
+  // ==================================================
+  // INTERFACE GRAPHIQUE
+  // ==================================================
+
   @override
   Widget build(BuildContext context) {
-    // Observer automatiquement les changements du modèle
+    final l10n = AppLocalizations.of(context)!;
+
+    // Observer le Provider
     final model = context.watch<ContactsModel>();
 
     // Récupérer les contacts filtrés
@@ -166,37 +347,47 @@ class _ContactsScreenState extends State<ContactsScreen> {
     return Scaffold(
       backgroundColor: Colors.grey[100],
 
-      // Barre supérieure
+      // ==================================================
+      // BARRE SUPÉRIEURE
+      // ==================================================
       appBar: AppBar(
-        title: const Text('Répertoire des contacts'),
+        title: Text(l10n.contactsTitle),
+
         backgroundColor: Colors.blue,
+
         foregroundColor: Colors.white,
+
         automaticallyImplyLeading: false,
 
         actions: [
-          // Actualiser la liste
+          // Changement de langue
+          const LanguageButton(),
+
+          // Actualisation des contacts
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Actualiser',
-            onPressed: model.loading ? null : _chargerContacts,
+
+            tooltip: l10n.refresh,
+
+            onPressed: model.loading || _deconnexionEnCours
+                ? null
+                : _chargerContacts,
           ),
 
-          // Déconnexion
+          // Déconnexion sécurisée
           IconButton(
             icon: const Icon(Icons.logout),
-            tooltip: 'Déconnexion',
 
-            onPressed: () {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                '/login',
-                (route) => false,
-              );
-            },
+            tooltip: l10n.logout,
+
+            onPressed: _deconnexionEnCours ? null : _deconnecter,
           ),
         ],
       ),
 
+      // ==================================================
+      // CONTENU DE LA PAGE
+      // ==================================================
       body: SafeArea(
         child: Column(
           children: [
@@ -205,14 +396,19 @@ class _ContactsScreenState extends State<ContactsScreen> {
               padding: const EdgeInsets.all(16),
 
               child: TextField(
+                enabled: !_deconnexionEnCours,
+
                 onChanged: (value) {
                   context.read<ContactsModel>().rechercher(value);
                 },
 
                 decoration: InputDecoration(
-                  hintText: 'Rechercher un contact...',
+                  hintText: l10n.searchContact,
+
                   prefixIcon: const Icon(Icons.search),
+
                   filled: true,
+
                   fillColor: Colors.white,
 
                   border: OutlineInputBorder(
@@ -224,7 +420,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
             // Compteur des contacts
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsetsDirectional.only(start: 16, end: 16),
 
               child: Row(
                 children: [
@@ -232,11 +428,14 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
                   const SizedBox(width: 8),
 
-                  Text(
-                    'Nombre de contacts : ${contactsVisibles.length}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      l10n.contactCount(contactsVisibles.length),
+
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -245,10 +444,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
             const SizedBox(height: 10),
 
-            // Zone principale
+            // ==================================================
+            // AFFICHAGE DES CONTACTS
+            // ==================================================
             Expanded(
-              // État de chargement
-              child: model.loading
+              child: _deconnexionEnCours || model.loading
+                  // État de chargement
                   ? const Center(child: CircularProgressIndicator())
                   // État d'erreur
                   : model.error != null
@@ -263,45 +464,54 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             size: 60,
                           ),
 
-                          Text(model.error!),
+                          Padding(
+                            padding: const EdgeInsets.all(16),
 
+                            child: Text(
+                              _traduireErreur(model.error!),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+
+                          // Bouton Réessayer
                           ElevatedButton(
                             onPressed: _chargerContacts,
-                            child: const Text('Réessayer'),
+
+                            child: Text(l10n.retry),
                           ),
                         ],
                       ),
                     )
-                  // Liste vide
+                  // État liste vide
                   : contactsVisibles.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
 
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.contacts_outlined,
                             size: 70,
                             color: Colors.grey,
                           ),
 
-                          SizedBox(height: 16),
+                          const SizedBox(height: 16),
 
-                          Text('Aucun contact trouvé'),
+                          Text(l10n.noContact),
                         ],
                       ),
                     )
-                  // Affichage des contacts
+                  // Liste des contacts
                   : ListView.builder(
                       itemCount: contactsVisibles.length,
 
                       itemBuilder: (context, index) {
                         final contact = contactsVisibles[index];
 
-                        // Suppression par glissement
                         return Dismissible(
                           key: ValueKey(contact.id),
 
+                          // Compatible français et arabe
                           direction: DismissDirection.endToStart,
 
                           background: Container(
@@ -309,7 +519,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
                             alignment: AlignmentDirectional.centerEnd,
 
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            padding: const EdgeInsetsDirectional.only(end: 24),
 
                             child: const Icon(
                               Icons.delete,
@@ -320,13 +530,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
                           // Confirmation de suppression
                           confirmDismiss: (_) => _supprimerContact(contact),
 
-                          // Actualisation après l'animation
+                          // Actualiser après la suppression
                           onDismissed: (_) {
+                            if (_deconnexionEnCours) return;
+
                             context.read<ContactsModel>().retirerContact(
                               contact.id!,
                             );
 
-                            _afficherMessage('Contact supprimé');
+                            _afficherMessage(
+                              AppLocalizations.of(this.context)!.contactDeleted,
+                            );
                           },
 
                           // Carte du contact
@@ -343,13 +557,20 @@ class _ContactsScreenState extends State<ContactsScreen> {
         ),
       ),
 
-      // Bouton d'ajout
+      // ==================================================
+      // BOUTON D'AJOUT
+      // ==================================================
       floatingActionButton: FloatingActionButton(
-        onPressed: model.loading ? null : _ajouterContact,
+        onPressed: model.loading || _deconnexionEnCours
+            ? null
+            : _ajouterContact,
 
         backgroundColor: Colors.blue,
+
         foregroundColor: Colors.white,
-        tooltip: 'Ajouter un contact',
+
+        tooltip: l10n.addContact,
+
         child: const Icon(Icons.add),
       ),
     );

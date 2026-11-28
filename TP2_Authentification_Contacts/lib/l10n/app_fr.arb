@@ -1,0 +1,80 @@
+
+{
+  "@@locale": "fr",
+  "appTitle": "Mon App d'Authentification",
+  "login": "Connexion",
+  "signup": "Inscription",
+  "email": "Adresse e-mail",
+  "password": "Mot de passe",
+  "confirmPassword": "Confirmer le mot de passe",
+  "loginButton": "Se connecter",
+  "signupButton": "S'inscrire",
+  "noAccount": "Vous n'avez pas de compte ?",
+  "alreadyAccount": "Vous avez déjà un compte ?",
+  "contactsTitle": "Répertoire des contacts",
+  "searchContact": "Rechercher un contact...",
+  "contactCount": "Nombre de contacts : {count}",
+  "@contactCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noContact": "Aucun contact trouvé",
+  "addContact": "Ajouter un contact",
+  "editContact": "Modifier le contact",
+  "deleteContact": "Supprimer le contact",
+  "contactDetails": "Détails du contact",
+  "lastName": "Nom",
+  "firstName": "Prénom",
+  "phone": "Téléphone",
+  "save": "Enregistrer",
+  "cancel": "Annuler",
+  "delete": "Supprimer",
+  "refresh": "Actualiser",
+  "logout": "Déconnexion",
+  "retry": "Réessayer",
+  "requiredField": "Champ obligatoire",
+  "invalidPhone": "Numéro invalide",
+  "invalidEmail": "Adresse e-mail invalide",
+  "contactAdded": "Contact ajouté avec succès",
+  "contactUpdated": "Contact modifié avec succès",
+  "contactDeleted": "Contact supprimé",
+  "deleteConfirmation": "Voulez-vous supprimer {name} ?",
+  "@deleteConfirmation": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "serverError": "Erreur serveur",
+  "serverUnavailable": "Serveur injoignable",
+  "timeout": "Délai de réponse dépassé",
+  "language": "Langue",
+  "french": "Français",
+  "arabic": "Arabe",
+  "error": "Erreur",
+  "ok": "OK",
+  "or": "Ou",
+  "createAccount": "Créer un compte",
+  "fillAllFields": "Veuillez remplir tous les champs",
+  "invalidCredentials": "Email ou mot de passe incorrect",
+  "showPassword": "Afficher le mot de passe",
+   "hidePassword": "Masquer le mot de passe",
+  "back": "Retour",
+  "passwordTooShort": "Le mot de passe doit contenir au moins 6 caractères",
+  "passwordMismatch": "Les mots de passe ne correspondent pas",
+  "emailAlreadyUsed": "Cet email est déjà utilisé",
+  "signupSuccess": "Inscription réussie",
+  "welcomeUser": "Bienvenue {name} ! Votre compte a été créé.",
+  "@welcomeUser": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "alreadyAccountLogin": "Déjà un compte ? Se connecter"
+}
